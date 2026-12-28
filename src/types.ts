@@ -17,6 +17,7 @@ export type ThemeId =
   | 'botanical'
   | 'minimal'
   | 'festive'
+  | 'tropical'
   | 'retro'
   | 'coastal'
   | 'hearth';
@@ -114,6 +115,7 @@ export interface PlanConfig {
   title: string;
   occasion: OccasionId;
   theme: ThemeId;
+  eventDate?: string;
   guests: number;
   budget: number;
   tier: Tier;
@@ -144,6 +146,7 @@ export interface SavedPlan {
 export interface OrderReceipt {
   orderNumber: string;
   createdAt: string;
+  eventDate?: string;
   name: string;
   email: string;
   phone: string;

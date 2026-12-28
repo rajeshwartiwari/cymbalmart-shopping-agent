@@ -43,7 +43,7 @@ export function calculateQuantity(item: CatalogItem, guests: number): number {
 
 export function buildReason(item: CatalogItem, qty: number, guests: number): string {
   if (item.scaling === 'fixed') {
-    return `1 ${item.unitLabel.toLowerCase()} anchors the setup for ${guests} guests.`;
+    return `1 × ${item.unitLabel} anchors the setup for ${guests} guests.`;
   }
   if (item.scaling === 'per-group') {
     return `${qty} × ${item.unitLabel.split('·')[0].trim()} covers a group of ${guests}.`;
@@ -106,6 +106,7 @@ function detectOccasion(text: string, fallback: OccasionId): OccasionId {
 
 function detectTheme(text: string, fallback: ThemeId): ThemeId {
   const lower = text.toLowerCase();
+  if (/(tropical|tiki|island|palm|luau|hawaiian|pineapple|mango|cabana)/.test(lower)) return 'tropical';
   if (/(botanical|garden|eucalyptus|floral|greenery|sage)/.test(lower)) return 'botanical';
   if (/(minimal|rooftop|modern|sleek|monochrome)/.test(lower)) return 'minimal';
   if (/(festive|fiesta|colorful|garland|bold|bright)/.test(lower)) return 'festive';
@@ -113,6 +114,23 @@ function detectTheme(text: string, fallback: ThemeId): ThemeId {
   if (/(coastal|airy|beach|light|morning|lemon)/.test(lower)) return 'coastal';
   if (/(hearth|warm|candle|rustic|intimate|cozy)/.test(lower)) return 'hearth';
   return fallback;
+}
+
+function detectDate(text: string, fallback?: string): string {
+  const match = text.match(
+    /\b((?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend)|tomorrow|tonight)\b/i
+  );
+  if (match) {
+    return match[1]
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  const monthMatch = text.match(
+    /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i
+  );
+  if (monthMatch) return monthMatch[1];
+  return fallback || 'Next Saturday';
 }
 
 function detectGuests(text: string, fallback: number): number {
@@ -236,7 +254,13 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
 
   const slotSet = new Set<string>(occasionSlots[occasion] || occasionSlots.cocktail);
 
-  // Honor explicit special requests by pulling in relevant slots
+  // Honor explicit themes & special requests by pulling in relevant slots
+  if (theme === 'tropical') {
+    slotSet.add('fruit');
+    slotSet.add('mixer');
+    slotSet.add('banner');
+    slotSet.add('florals');
+  }
   if (/(candle|taper)/.test(combinedText)) slotSet.add('candles');
   if (/(light|string light|bistro|patio glow)/.test(combinedText)) slotSet.add('lighting');
   if (/(flower|floral|eucalyptus|centerpiece)/.test(combinedText)) slotSet.add('florals');
@@ -389,6 +413,7 @@ export function planFromFreshPrompt(prompt: string, current: PlanConfig): PlanGe
   const occasion = detectOccasion(prompt, current.occasion);
   const meta = OCCASIONS.find((o) => o.id === occasion);
   const theme = detectTheme(prompt, meta?.defaultTheme ?? current.theme);
+  const eventDate = detectDate(prompt, current.eventDate);
   const guests = detectGuests(prompt, meta?.defaultGuests ?? current.guests);
   const budget = detectBudget(prompt, meta?.defaultBudget ?? current.budget);
   const dietary = detectDietary(prompt, []);
@@ -410,6 +435,7 @@ export function planFromFreshPrompt(prompt: string, current: PlanConfig): PlanGe
     title: deriveTitle(occasion, theme, guests),
     occasion,
     theme,
+    eventDate,
     guests,
     budget,
     tier,
@@ -425,11 +451,12 @@ export function planFromFreshPrompt(prompt: string, current: PlanConfig): PlanGe
   const dietLabel = dietary.length > 0 ? ` · ${dietary.join(', ')}` : '';
   const summary =
     diff >= 0
-      ? `Built a ${items.length}-item ${themeLabel} CymbalMart list for ${guests} guests${dietLabel}. Subtotal is $${subtotal.toFixed(2)} ($${diff.toFixed(2)} under your $${budget} budget).`
-      : `Built a streamlined ${items.length}-item essentials list for ${guests} guests${dietLabel}. Subtotal is $${subtotal.toFixed(2)} ($${Math.abs(diff).toFixed(2)} above your $${budget} cap).`;
+      ? `Built a ${items.length}-item ${themeLabel} CymbalMart list for ${guests} guests (${eventDate})${dietLabel}. Subtotal is $${subtotal.toFixed(2)} ($${diff.toFixed(2)} under your $${budget} budget).`
+      : `Built a streamlined ${items.length}-item essentials list for ${guests} guests (${eventDate})${dietLabel}. Subtotal is $${subtotal.toFixed(2)} ($${Math.abs(diff).toFixed(2)} above your $${budget} cap).`;
 
   const changes = [
     `Event: ${meta?.label ?? occasion} (${themeLabel})`,
+    `Date: ${eventDate}`,
     `Scaled for ${guests} guests · $${(subtotal / guests).toFixed(2)}/guest`,
     dietary.length > 0 ? `Constraints: ${dietary.join(', ')}` : 'All dietary categories enabled',
     specialHints.length > 0 ? `Special requests applied: ${specialHints.join(', ')}` : `Tier: ${tier}`,
@@ -451,12 +478,13 @@ export function buildPlanFromStructuredBrief(brief: PlanConfig): PlanGenerationR
 
   const summary =
     diff >= 0
-      ? `Created your ${items.length}-item ${themeMeta?.label ?? ''} ${meta?.shortLabel ?? ''} list for ${config.guests} guests. Subtotal is $${subtotal.toFixed(2)} ($${diff.toFixed(2)} under your $${config.budget} budget).`
-      : `Created a trimmed ${items.length}-item list for ${config.guests} guests. Subtotal is $${subtotal.toFixed(2)} ($${Math.abs(diff).toFixed(2)} over your $${config.budget} budget — review swaps in Step 2).`;
+      ? `Created your ${items.length}-item ${themeMeta?.label ?? ''} ${meta?.shortLabel ?? ''} list for ${config.guests} guests${config.eventDate ? ` (${config.eventDate})` : ''}. Subtotal is $${subtotal.toFixed(2)} ($${diff.toFixed(2)} under your $${config.budget} budget).`
+      : `Created a trimmed ${items.length}-item list for ${config.guests} guests${config.eventDate ? ` (${config.eventDate})` : ''}. Subtotal is $${subtotal.toFixed(2)} ($${Math.abs(diff).toFixed(2)} over your $${config.budget} budget — review swaps in Step 2).`;
 
   const changes = [
     `Party type: ${meta?.label ?? config.occasion}`,
     `Theme: ${themeMeta?.label ?? config.theme}`,
+    `Date: ${config.eventDate || 'TBD'}`,
     `Guests: ${config.guests} · Budget target: $${config.budget}`,
     config.dietary.length > 0
       ? `Dietary: ${config.dietary.join(', ')}`

@@ -36,6 +36,7 @@ const DEFAULT_CONFIG: PlanConfig = {
   title: 'Rooftop Minimal Cocktail · 16 guests',
   occasion: 'cocktail',
   theme: 'minimal',
+  eventDate: 'Next Saturday',
   guests: 16,
   budget: 220,
   tier: 'balanced',

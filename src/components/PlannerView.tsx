@@ -198,6 +198,7 @@ export function PlannerView({
         day: 'numeric',
         year: 'numeric',
       }),
+      eventDate: config.eventDate,
       name: hostName.trim() || 'CymbalMart Host',
       email: hostEmail.trim() || 'host@cymbalmart.example',
       phone: hostPhone.trim() || 'Not provided',
@@ -390,11 +391,41 @@ export function PlannerView({
                 </div>
               </div>
 
-              {/* Budget & Guests & Tier */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-[#E4E4DF]">
+              {/* Date, Guests, Budget & Tier */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-6 border-t border-[#E4E4DF]">
+                <div className="space-y-2">
+                  <label htmlFor="brief-date" className="block text-[14px] font-semibold text-[#16181A]">
+                    3. Event date
+                  </label>
+                  <input
+                    id="brief-date"
+                    type="text"
+                    value={brief.eventDate ?? ''}
+                    onChange={(e) => setBrief((prev) => ({ ...prev, eventDate: e.target.value }))}
+                    placeholder="Next Saturday"
+                    className="w-full h-11 px-3.5 rounded-lg bg-[#F7F7F5] border border-[#D1D1C9] text-[14px] font-medium focus:bg-white focus:border-[#1D4D42] focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {['This Friday', 'Next Saturday', 'Next Sunday'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setBrief((prev) => ({ ...prev, eventDate: preset }))}
+                        className={`text-[11px] px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                          brief.eventDate === preset
+                            ? 'bg-[#1D4D42] text-white'
+                            : 'bg-[#EFEFEB] text-[#4B5056] hover:text-[#16181A]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="space-y-2">
                   <label htmlFor="brief-guests" className="block text-[14px] font-semibold text-[#16181A]">
-                    3. Guest count
+                    4. Guest count
                   </label>
                   <div className="flex items-center h-11 rounded-lg border border-[#D1D1C9] bg-[#F7F7F5] overflow-hidden">
                     <button
@@ -436,7 +467,7 @@ export function PlannerView({
 
                 <div className="space-y-2">
                   <label htmlFor="brief-budget" className="block text-[14px] font-semibold text-[#16181A]">
-                    4. Budget cap ($)
+                    5. Budget cap ($)
                   </label>
                   <input
                     id="brief-budget"
@@ -497,7 +528,7 @@ export function PlannerView({
               {/* Special Requests & Dietary */}
               <div className="space-y-4 pt-6 border-t border-[#E4E4DF]">
                 <h2 className="text-[15px] font-semibold text-[#16181A]">
-                  5. Dietary constraints & special requests
+                  6. Dietary constraints & special requests
                 </h2>
                 <div className="flex flex-wrap gap-2">
                   {ALL_DIETARY.map((flag) => {
@@ -550,6 +581,12 @@ export function PlannerView({
               </div>
 
               <dl className="space-y-3 text-[13px] border-t border-b border-[#E4E4DF] py-4">
+                <div className="flex justify-between">
+                  <dt className="text-[#6C727A]">Event date</dt>
+                  <dd className="font-medium text-[#16181A]">
+                    {brief.eventDate || 'Next Saturday'}
+                  </dd>
+                </div>
                 <div className="flex justify-between">
                   <dt className="text-[#6C727A]">Guests</dt>
                   <dd className="font-mono tabular-nums font-medium text-[#16181A]">
@@ -611,7 +648,7 @@ export function PlannerView({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-1.5">
                 <p className="text-[12px] font-medium text-[#6C727A]">
-                  Step 02 · Review & align with budget · {uniqueAisles} CymbalMart aisles
+                  Step 02 · Review & align with budget{config.eventDate ? ` · ${config.eventDate}` : ''} · {uniqueAisles} CymbalMart aisles
                 </p>
                 <h1 className="font-display text-[30px] font-semibold leading-tight text-[#16181A]">
                   {config.title}
@@ -967,8 +1004,10 @@ export function PlannerView({
                   <dd className="font-medium text-[#16181A] mt-0.5">{lastReceipt.address}</dd>
                 </div>
                 <div>
-                  <dt className="text-[#6C727A]">Time window</dt>
-                  <dd className="font-medium text-[#16181A] mt-0.5">{lastReceipt.deliverySlot}</dd>
+                  <dt className="text-[#6C727A]">Event / window</dt>
+                  <dd className="font-medium text-[#16181A] mt-0.5">
+                    {lastReceipt.eventDate ? `${lastReceipt.eventDate} · ` : ''}{lastReceipt.deliverySlot}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-[#6C727A]">Items / aisles</dt>

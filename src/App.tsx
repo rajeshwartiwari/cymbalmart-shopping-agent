@@ -11,11 +11,13 @@ import {
   generatePlanFromConfig,
   optimizePlanToBudget,
   planFromFreshPrompt,
+  resolvePlanItem,
   upgradePlanTier,
 } from './agent/plannerEngine';
 import type {
   AgentMessage,
   CatalogItem,
+  CustomItemData,
   NavTab,
   OrderReceipt,
   PlanConfig,
@@ -29,6 +31,12 @@ import { ShoppingListView } from './components/ShoppingListView';
 import { SavedPlansView } from './components/SavedPlansView';
 import { ProductDrawer } from './components/ProductDrawer';
 import { BagDrawer } from './components/BagDrawer';
+import { AssistantWidget } from './components/AssistantWidget';
+import {
+  createAssistantWelcome,
+  processAssistantMessage,
+  type AssistantMessage,
+} from './agent/assistantEngine';
 
 const STORAGE_KEY = 'cymbalmart_party_planner_v2';
 
@@ -110,6 +118,7 @@ interface PersistedState {
   config: PlanConfig;
   items: PlanItem[];
   messages: AgentMessage[];
+  assistantMessages?: AssistantMessage[];
   savedPlans: SavedPlan[];
 }
 
@@ -123,6 +132,10 @@ function loadInitialState(): PersistedState {
           config: parsed.config,
           items: parsed.items,
           messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          assistantMessages:
+            Array.isArray(parsed.assistantMessages) && parsed.assistantMessages.length > 0
+              ? parsed.assistantMessages
+              : [createAssistantWelcome(parsed.config, parsed.items)],
           savedPlans: Array.isArray(parsed.savedPlans)
             ? parsed.savedPlans
             : buildSeededSavedPlans(),
@@ -151,6 +164,7 @@ function loadInitialState(): PersistedState {
       },
     ],
     savedPlans: buildSeededSavedPlans(),
+    assistantMessages: [createAssistantWelcome(DEFAULT_CONFIG, initialItems)],
   };
 }
 
@@ -168,6 +182,9 @@ export default function App() {
   const [config, setConfig] = useState<PlanConfig>(initial.config);
   const [items, setItems] = useState<PlanItem[]>(initial.items);
   const [messages, setMessages] = useState<AgentMessage[]>(initial.messages);
+  const [assistantMessages, setAssistantMessages] = useState<AssistantMessage[]>(
+    initial.assistantMessages ?? [createAssistantWelcome(initial.config, initial.items)]
+  );
   const [savedPlans, setSavedPlans] = useState<SavedPlan[]>(initial.savedPlans);
 
   const [bagOpen, setBagOpen] = useState(false);
@@ -177,12 +194,18 @@ export default function App() {
 
   useEffect(() => {
     try {
-      const payload: PersistedState = { config, items, messages, savedPlans };
+      const payload: PersistedState = {
+        config,
+        items,
+        messages,
+        assistantMessages,
+        savedPlans,
+      };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [config, items, messages, savedPlans]);
+  }, [config, items, messages, assistantMessages, savedPlans]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -338,15 +361,64 @@ export default function App() {
     );
   }, []);
 
+  const handleSetQty = useCallback((itemId: string, quantity: number) => {
+    const clamped = Math.max(1, Math.min(99, Math.round(quantity)));
+    if (!Number.isFinite(clamped)) return;
+    setItems((prev) =>
+      prev.map((entry) => (entry.itemId === itemId ? { ...entry, quantity: clamped } : entry))
+    );
+  }, []);
+
+  const handleAddCustomItem = useCallback(
+    (data: CustomItemData, quantity: number) => {
+      const safeQty = Math.max(1, Math.min(99, Math.round(quantity)));
+      const safePrice = Math.max(0, Number(data.price.toFixed(2)));
+      const newEntry: PlanItem = {
+        itemId: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        quantity: safeQty,
+        checked: false,
+        addedByUser: true,
+        reason: 'Custom item added by host.',
+        custom: {
+          ...data,
+          price: safePrice,
+        },
+      };
+      setItems((prev) => [...prev, newEntry]);
+      setLastReceipt(null);
+      showToast(`Added ${data.name}`);
+    },
+    [showToast]
+  );
+
+  const handleUpdateCustomPrice = useCallback((itemId: string, price: number) => {
+    if (!Number.isFinite(price) || price < 0) return;
+    const rounded = Number(price.toFixed(2));
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.itemId === itemId && entry.custom
+          ? { ...entry, custom: { ...entry.custom, price: rounded } }
+          : entry
+      )
+    );
+  }, []);
+
+  const handleUpdateBudget = useCallback((budget: number) => {
+    if (!Number.isFinite(budget) || budget < 0) return;
+    setConfig((prev) => ({ ...prev, budget: Math.round(budget) }));
+  }, []);
+
   const handleRemoveItem = useCallback(
     (itemId: string) => {
-      const removed = CATALOG_BY_ID[itemId];
+      const entry = items.find((p) => p.itemId === itemId);
+      const removed = entry ? resolvePlanItem(entry) : undefined;
       setItems((prev) => prev.filter((p) => p.itemId !== itemId));
+      setLastReceipt(null);
       if (removed) {
         showToast(`Removed ${removed.name}`);
       }
     },
-    [showToast]
+    [items, showToast]
   );
 
   const handleSwapItem = useCallback(
@@ -493,7 +565,7 @@ export default function App() {
       `Guests: ${config.guests} | Budget: $${config.budget}`,
       '----------------------------------------',
       ...items.map((entry) => {
-        const item = CATALOG_BY_ID[entry.itemId];
+        const item = resolvePlanItem(entry);
         if (!item) return '';
         return `${entry.quantity}x ${item.name} (${item.sku} · ${item.aisle}) — $${(item.price * entry.quantity).toFixed(2)}`;
       }).filter(Boolean),
@@ -516,8 +588,10 @@ export default function App() {
     const rows = [
       ['SKU', 'Aisle', 'Item', 'Brand', 'Pack Size', 'Quantity', 'Unit Price', 'Line Total'],
       ...items
-        .map((entry) => ({ entry, item: CATALOG_BY_ID[entry.itemId] }))
-        .filter((x): x is { entry: PlanItem; item: CatalogItem } => Boolean(x.item))
+        .map((entry) => ({ entry, item: resolvePlanItem(entry) }))
+        .filter((x): x is { entry: PlanItem; item: NonNullable<ReturnType<typeof resolvePlanItem>> } =>
+          Boolean(x.item)
+        )
         .map(({ entry, item }) => [
           item.sku,
           item.aisle,
@@ -632,6 +706,9 @@ export default function App() {
             onFollowUp={handleFollowUp}
             onUpdateConfig={handleUpdateConfig}
             onUpdateQty={handleUpdateQty}
+            onSetQty={handleSetQty}
+            onAddCustomItem={handleAddCustomItem}
+            onUpdateCustomPrice={handleUpdateCustomPrice}
             onRemoveItem={handleRemoveItem}
             onSwapItem={handleSwapItem}
             onOptimizeBudget={handleOptimizeBudget}
@@ -666,6 +743,10 @@ export default function App() {
             onToggleCheck={handleToggleCheck}
             onCheckAll={handleCheckAll}
             onUpdateQty={handleUpdateQty}
+            onSetQty={handleSetQty}
+            onUpdateBudget={handleUpdateBudget}
+            onUpdateCustomPrice={handleUpdateCustomPrice}
+            onAddCustomItem={handleAddCustomItem}
             onRemoveItem={handleRemoveItem}
             onToggleTax={() =>
               setConfig((prev) => ({ ...prev, includeTax: !prev.includeTax }))
@@ -737,11 +818,43 @@ export default function App() {
         }}
       />
 
+      <AssistantWidget
+        messages={assistantMessages}
+        planItems={items}
+        onSend={(text) => {
+          const userMsg: AssistantMessage = {
+            id: `cm-u-${Date.now()}`,
+            role: 'user',
+            text,
+            timestamp: nowLabel(),
+          };
+          const res = processAssistantMessage(text, config, items);
+          setAssistantMessages((prev) => [...prev, userMsg, res.reply]);
+          if (res.nextConfig) setConfig(res.nextConfig);
+          if (res.nextItems) {
+            setItems(res.nextItems);
+            setLastReceipt(null);
+            showToast('Updated plan from Assistant');
+          }
+          if (res.navigate?.tab) setActiveTab(res.navigate.tab);
+          if (res.navigate?.stage) setStage(res.navigate.stage);
+        }}
+        onAddItem={handleAddItem}
+        onNavigate={(tab, targetStage) => {
+          if (tab) setActiveTab(tab);
+          if (targetStage) setStage(targetStage);
+        }}
+        onReset={() => {
+          setAssistantMessages([createAssistantWelcome(config, items)]);
+          showToast('Assistant conversation cleared');
+        }}
+      />
+
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 bg-[#16181A] text-white text-[13px] font-medium px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2 no-print"
+          className="fixed bottom-5 left-5 z-50 bg-[#16181A] text-white text-[13px] font-medium px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2 no-print"
         >
           <Check className="w-4 h-4 text-[#86C9B8]" />
           <span>{toast}</span>

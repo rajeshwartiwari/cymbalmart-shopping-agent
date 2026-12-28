@@ -10,6 +10,9 @@ export type OccasionId =
   | 'brunch'
   | 'dinner'
   | 'birthday'
+  | 'kids-birthday'
+  | 'corporate'
+  | 'wedding'
   | 'movie'
   | 'picnic';
 
@@ -18,6 +21,8 @@ export type ThemeId =
   | 'minimal'
   | 'festive'
   | 'tropical'
+  | 'superhero'
+  | 'professional'
   | 'retro'
   | 'coastal'
   | 'hearth';
@@ -67,7 +72,10 @@ export type ArtVariant =
   | 'blanket'
   | 'towels'
   | 'menu-cards'
-  | 'speakers';
+  | 'speakers'
+  | 'canopy'
+  | 'chairs'
+  | 'cape';
 
 export interface CatalogItem {
   id: string;
@@ -103,12 +111,21 @@ export interface CatalogItem {
   servingTip: string;
 }
 
+export interface CustomItemData {
+  name: string;
+  price: number;
+  category: Category;
+  aisle: string;
+  unitLabel: string;
+}
+
 export interface PlanItem {
   itemId: string;
   quantity: number;
   checked: boolean;
   reason: string;
   addedByUser?: boolean;
+  custom?: CustomItemData;
 }
 
 export interface PlanConfig {

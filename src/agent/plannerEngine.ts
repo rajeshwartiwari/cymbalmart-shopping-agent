@@ -61,10 +61,55 @@ export function buildReason(item: CatalogItem, qty: number, guests: number): str
   return `Scaled to ${qty} for ${guests} guests (~${item.guestsPerPack} served per pack).`;
 }
 
+export interface ResolvedPlanItem {
+  id: string;
+  sku: string;
+  name: string;
+  brand: string;
+  category: CatalogItem['category'];
+  aisle: string;
+  price: number;
+  unitLabel: string;
+  isCustom: boolean;
+  catalogItem?: CatalogItem;
+}
+
+export function resolvePlanItem(entry: PlanItem): ResolvedPlanItem | null {
+  const catalog = CATALOG_BY_ID[entry.itemId];
+  if (catalog) {
+    return {
+      id: catalog.id,
+      sku: catalog.sku,
+      name: catalog.name,
+      brand: catalog.brand,
+      category: catalog.category,
+      aisle: catalog.aisle,
+      price: catalog.price,
+      unitLabel: catalog.unitLabel,
+      isCustom: false,
+      catalogItem: catalog,
+    };
+  }
+  if (entry.custom) {
+    return {
+      id: entry.itemId,
+      sku: 'CUSTOM',
+      name: entry.custom.name,
+      brand: 'Added by host',
+      category: entry.custom.category,
+      aisle: entry.custom.aisle,
+      price: entry.custom.price,
+      unitLabel: entry.custom.unitLabel,
+      isCustom: true,
+    };
+  }
+  return null;
+}
+
 export function calculatePlanSubtotal(items: PlanItem[]): number {
   return items.reduce((sum, entry) => {
-    const item = CATALOG_BY_ID[entry.itemId];
-    return item ? sum + item.price * entry.quantity : sum;
+    const resolved = resolvePlanItem(entry);
+    return resolved ? sum + resolved.price * entry.quantity : sum;
   }, 0);
 }
 
@@ -95,6 +140,15 @@ export function calculatePlanTotal(
 
 function detectOccasion(text: string, fallback: OccasionId): OccasionId {
   const lower = text.toLowerCase();
+  if (/(children'?s?\s+birthday|kid'?s?\s+birthday|toddler|superhero.*birthday|birthday.*kid|child)/.test(lower)) {
+    return 'kids-birthday';
+  }
+  if (/(corporate|team\s*building|offsite|workshop|conference|office\s+event|company\s+event)/.test(lower)) {
+    return 'corporate';
+  }
+  if (/(wedding|reception|bridal|ceremony|rehearsal)/.test(lower)) {
+    return 'wedding';
+  }
   if (/(rooftop|cocktail|happy hour|drinks|aperitivo|spritz|mixer|wine night)/.test(lower)) return 'cocktail';
   if (/(brunch|morning|coffee|pastry|pastries|breakfast|sunday)/.test(lower)) return 'brunch';
   if (/(dinner|candle|supper|seated|anniversary|feast)/.test(lower)) return 'dinner';
@@ -106,8 +160,10 @@ function detectOccasion(text: string, fallback: OccasionId): OccasionId {
 
 function detectTheme(text: string, fallback: ThemeId): ThemeId {
   const lower = text.toLowerCase();
+  if (/(superhero|comic|avenger|hero|capes?)/.test(lower)) return 'superhero';
+  if (/(professional|corporate|executive|business|office)/.test(lower)) return 'professional';
   if (/(tropical|tiki|island|palm|luau|hawaiian|pineapple|mango|cabana)/.test(lower)) return 'tropical';
-  if (/(botanical|garden|eucalyptus|floral|greenery|sage)/.test(lower)) return 'botanical';
+  if (/(botanical|garden|eucalyptus|floral|greenery|sage|outdoor)/.test(lower)) return 'botanical';
   if (/(minimal|rooftop|modern|sleek|monochrome)/.test(lower)) return 'minimal';
   if (/(festive|fiesta|colorful|garland|bold|bright)/.test(lower)) return 'festive';
   if (/(retro|cinema|movie|vintage|cozy movie)/.test(lower)) return 'retro';
@@ -149,11 +205,11 @@ function detectGuests(text: string, fallback: number): number {
 function detectBudget(text: string, fallback: number): number {
   const lower = text.toLowerCase();
   const match =
-    lower.match(/(?:under|max|budget|below|cap|around|limit)\s*(?:of\s*)?\$?\s*(\d{2,4})/) ||
-    lower.match(/\$\s*(\d{2,4})/);
+    lower.match(/(?:under|max|budget|below|cap|around|limit)\s*(?:of\s*)?\$?\s*(\d{2,5})/) ||
+    lower.match(/\$\s*(\d{2,5})/);
   if (match) {
     const b = parseInt(match[1], 10);
-    if (b >= 35 && b <= 5000) return b;
+    if (b >= 35 && b <= 25000) return b;
   }
   return fallback;
 }
@@ -214,8 +270,13 @@ function pickBestForSlot(
     if (eco.length > 0) compatible = eco;
   }
   if (wantsKids) {
-    const kidOk = compatible.filter((i) => i.kidFriendly !== false);
-    if (kidOk.length > 0) compatible = kidOk;
+    const strictlyKid = compatible.filter((i) => i.kidFriendly === true);
+    if (strictlyKid.length > 0) {
+      compatible = strictlyKid;
+    } else {
+      const kidOk = compatible.filter((i) => i.kidFriendly !== false);
+      if (kidOk.length > 0) compatible = kidOk;
+    }
   }
   if (noGlass) {
     const safe = compatible.filter((i) => i.id !== 'tw-cups-coupe');
@@ -248,6 +309,9 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
     brunch: ['plates', 'napkins', 'cutlery', 'cups', 'pastry', 'fruit', 'coffee', 'sparkling', 'ice', 'runner', 'florals', 'favors'],
     dinner: ['plates', 'napkins', 'cutlery', 'cups', 'starter', 'dip', 'crackers', 'dessert', 'alcohol', 'sparkling', 'ice', 'runner', 'candles', 'florals', 'signage'],
     birthday: ['plates', 'napkins', 'cutlery', 'cups', 'starter', 'dip', 'crackers', 'dessert', 'sparkling', 'feature-drink', 'ice', 'lighting', 'banner', 'activity', 'favors'],
+    'kids-birthday': ['plates', 'napkins', 'cutlery', 'cups', 'dip', 'crackers', 'fruit', 'dessert', 'sparkling', 'ice', 'banner', 'activity', 'favors'],
+    corporate: ['plates', 'napkins', 'cutlery', 'cups', 'platter', 'dip', 'crackers', 'pastry', 'fruit', 'coffee', 'sparkling', 'ice', 'signage', 'activity', 'favors'],
+    wedding: ['plates', 'napkins', 'cutlery', 'cups', 'starter', 'dip', 'crackers', 'dessert', 'alcohol', 'sparkling', 'ice', 'lighting', 'candles', 'runner', 'florals', 'signage', 'weather', 'outdoor-seating'],
     movie: ['plates', 'napkins', 'cups', 'snack-bowls', 'dip', 'crackers', 'sparkling', 'feature-drink', 'ice', 'seating', 'activity'],
     picnic: ['plates', 'napkins', 'cutlery', 'cups', 'dip', 'crackers', 'fruit', 'pastry', 'sparkling', 'ice', 'seating', 'banner', 'signage'],
   };
@@ -261,16 +325,37 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
     slotSet.add('banner');
     slotSet.add('florals');
   }
+  if (theme === 'superhero') {
+    slotSet.add('banner');
+    slotSet.add('activity');
+    slotSet.add('favors');
+    slotSet.add('dessert');
+  }
+  if (theme === 'professional') {
+    slotSet.add('coffee');
+    slotSet.add('signage');
+    slotSet.add('activity');
+  }
   if (/(candle|taper)/.test(combinedText)) slotSet.add('candles');
   if (/(light|string light|bistro|patio glow)/.test(combinedText)) slotSet.add('lighting');
   if (/(flower|floral|eucalyptus|centerpiece)/.test(combinedText)) slotSet.add('florals');
   if (/(coffee|espresso|cold brew)/.test(combinedText)) slotSet.add('coffee');
-  if (/(trivia|game|activity)/.test(combinedText)) slotSet.add('activity');
-  if (/(favor|take[- ]home|tea tin)/.test(combinedText)) slotSet.add('favors');
+  if (/(trivia|game|activity|team)/.test(combinedText)) slotSet.add('activity');
+  if (/(favor|take[- ]home|tea tin|cape|notebook)/.test(combinedText)) slotSet.add('favors');
   if (/(cake|dessert|sweet)/.test(combinedText)) slotSet.add('dessert');
   if (/(garland|banner)/.test(combinedText)) slotSet.add('banner');
-  if (/(blanket|seating|throw)/.test(combinedText)) slotSet.add('seating');
-  if (/(label|allergy card|menu card|place card)/.test(combinedText)) slotSet.add('signage');
+  if (/(blanket|throw)/.test(combinedText)) slotSet.add('seating');
+  if (/(weather|canopy|tent|umbrella|shade|rain)/.test(combinedText)) slotSet.add('weather');
+  if (/(outdoor seating|chair|bench|seating)/.test(combinedText) && occasion !== 'picnic' && occasion !== 'movie') {
+    slotSet.add('outdoor-seating');
+  }
+  if (/(label|allergy card|menu card|place card|badge|agenda)/.test(combinedText)) slotSet.add('signage');
+
+  const isKidsContext = occasion === 'kids-birthday' || theme === 'superhero' || /(kid|child)/.test(combinedText);
+  const effectiveDietary = isKidsContext && !dietary.includes('non-alcoholic')
+    ? [...dietary, 'non-alcoholic' as DietaryFlag]
+    : dietary;
+  const effectiveText = isKidsContext ? `${combinedText} kid-friendly` : combinedText;
 
   const selected: PlanItem[] = [];
   const usedIds = new Set<string>();
@@ -280,7 +365,7 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
     if (slot === 'alcohol' && dietary.includes('non-alcoholic')) {
       candidates = CATALOG.filter((item) => item.swapGroup === 'feature-drink');
     }
-    const chosen = pickBestForSlot(candidates, tier, dietary, theme, combinedText);
+    const chosen = pickBestForSlot(candidates, tier, effectiveDietary, theme, effectiveText);
     if (chosen && !usedIds.has(chosen.id)) {
       usedIds.add(chosen.id);
       let qty = calculateQuantity(chosen, guests);
@@ -300,7 +385,7 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
     }
   }
 
-  return optimizePlanToBudget(selected, budget, guests, dietary).items;
+  return optimizePlanToBudget(selected, budget, guests, effectiveDietary).items;
 }
 
 export function optimizePlanToBudget(
@@ -415,20 +500,35 @@ export function planFromFreshPrompt(prompt: string, current: PlanConfig): PlanGe
   const theme = detectTheme(prompt, meta?.defaultTheme ?? current.theme);
   const eventDate = detectDate(prompt, current.eventDate);
   const guests = detectGuests(prompt, meta?.defaultGuests ?? current.guests);
-  const budget = detectBudget(prompt, meta?.defaultBudget ?? current.budget);
+  const scaledDefaultBudget = meta
+    ? Math.max(85, Math.round((meta.defaultBudget * (guests / meta.defaultGuests)) / 5) * 5)
+    : current.budget;
+  const budget = detectBudget(prompt, scaledDefaultBudget);
   const dietary = detectDietary(prompt, []);
+  if ((occasion === 'kids-birthday' || theme === 'superhero') && !dietary.includes('non-alcoholic')) {
+    dietary.push('non-alcoholic');
+  }
+  const perGuestBudget = budget / Math.max(1, guests);
   const tier = detectTier(
     prompt,
-    budget / guests >= 22 ? 'elevated' : budget / guests <= 13 ? 'value' : 'balanced'
+    occasion === 'kids-birthday' || occasion === 'corporate' || occasion === 'wedding'
+      ? 'balanced'
+      : perGuestBudget >= 22
+        ? 'elevated'
+        : perGuestBudget <= 13
+          ? 'value'
+          : 'balanced'
   );
 
   // Extract residual special notes cleanly
   const specialHints: string[] = [];
   if (/compostable|eco|biodegradable/.test(prompt.toLowerCase())) specialHints.push('compostable tableware');
-  if (/kid/.test(prompt.toLowerCase())) specialHints.push('kid-friendly options');
+  if (/kid|child|superhero/.test(prompt.toLowerCase())) specialHints.push('kid-friendly options');
   if (/extra ice/.test(prompt.toLowerCase())) specialHints.push('extra ice');
   if (/lighting|lights/.test(prompt.toLowerCase())) specialHints.push('ambient lighting');
   if (/candle/.test(prompt.toLowerCase())) specialHints.push('taper candles');
+  if (/weather|tent|canopy|umbrella|shade|rain/.test(prompt.toLowerCase())) specialHints.push('weather protection');
+  if (/outdoor seating|chair|bench/.test(prompt.toLowerCase())) specialHints.push('outdoor seating');
 
   const config: PlanConfig = {
     ...current,
@@ -555,6 +655,7 @@ export function applyFollowUpCommand(
     nextConfig.dietary = updatedDietary;
     const removed: string[] = [];
     nextItems = nextItems.filter((entry) => {
+      if (entry.custom) return true;
       const item = CATALOG_BY_ID[entry.itemId];
       if (!item) return false;
       const ok = isItemCompatible(item, updatedDietary);
@@ -612,6 +713,7 @@ export function applyFollowUpCommand(
   if (/(trim optional|optional decor|remove decor)/.test(lower)) {
     const removed: string[] = [];
     nextItems = nextItems.filter((entry) => {
+      if (entry.custom) return true;
       const item = CATALOG_BY_ID[entry.itemId];
       if (!item) return false;
       if (item.category === 'Decor & Lighting' && !item.essential) {
@@ -631,13 +733,14 @@ export function applyFollowUpCommand(
         const beforeCount = nextItems.length;
         const droppedNames: string[] = [];
         nextItems = nextItems.filter((entry) => {
-          const item = CATALOG_BY_ID[entry.itemId];
-          if (!item) return false;
+          const resolved = resolvePlanItem(entry);
+          if (!resolved) return false;
+          const swapGroup = resolved.catalogItem?.swapGroup ?? '';
           const hit =
-            item.name.toLowerCase().includes(keyword) ||
-            item.swapGroup.toLowerCase().includes(keyword) ||
-            item.category.toLowerCase().includes(keyword);
-          if (hit) droppedNames.push(item.name);
+            resolved.name.toLowerCase().includes(keyword) ||
+            swapGroup.toLowerCase().includes(keyword) ||
+            resolved.category.toLowerCase().includes(keyword);
+          if (hit) droppedNames.push(resolved.name);
           return !hit;
         });
         if (nextItems.length < beforeCount) {

@@ -331,6 +331,42 @@ export function ItemArt({ variant, tone, className = 'w-full h-full' }: ItemArtP
           </g>
         )}
 
+        {variant === 'canopy' && (
+          <g>
+            <polygon points="26,54 80,24 134,54" fill={p.soft} stroke={p.stroke} strokeWidth="1.6" strokeLinejoin="round" />
+            <line x1="80" y1="24" x2="80" y2="54" stroke={p.accent} strokeWidth="1.2" opacity="0.55" />
+            <line x1="34" y1="54" x2="34" y2="94" stroke={p.stroke} strokeWidth="1.8" />
+            <line x1="126" y1="54" x2="126" y2="94" stroke={p.stroke} strokeWidth="1.8" />
+            <line x1="26" y1="54" x2="134" y2="54" stroke={p.accent} strokeWidth="2.4" />
+            <rect x="29" y="88" width="10" height="8" rx="1" fill={p.accent} opacity="0.7" />
+            <rect x="121" y="88" width="10" height="8" rx="1" fill={p.accent} opacity="0.7" />
+          </g>
+        )}
+
+        {variant === 'chairs' && (
+          <g stroke={p.stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="38" y="34" width="32" height="24" rx="2" fill="#FFFFFF" />
+            <line x1="42" y1="38" x2="66" y2="54" stroke={p.accent} strokeWidth="1.3" />
+            <line x1="66" y1="38" x2="42" y2="54" stroke={p.accent} strokeWidth="1.3" />
+            <line x1="36" y1="62" x2="72" y2="62" strokeWidth="2.2" />
+            <line x1="40" y1="58" x2="36" y2="94" />
+            <line x1="68" y1="58" x2="72" y2="94" />
+            <rect x="90" y="34" width="32" height="24" rx="2" fill={p.soft} />
+            <line x1="94" y1="38" x2="118" y2="54" stroke={p.accent} strokeWidth="1.3" />
+            <line x1="118" y1="38" x2="94" y2="54" stroke={p.accent} strokeWidth="1.3" />
+            <line x1="88" y1="62" x2="124" y2="62" strokeWidth="2.2" />
+            <line x1="92" y1="58" x2="88" y2="94" />
+            <line x1="120" y1="58" x2="124" y2="94" />
+          </g>
+        )}
+
+        {variant === 'cape' && (
+          <g>
+            <path d="M58 32 C68 42 92 42 102 32 L120 88 Q80 96 40 88 Z" fill={p.soft} stroke={p.stroke} strokeWidth="1.6" strokeLinejoin="round" />
+            <polygon points="80,48 85,60 98,60 87,68 91,80 80,72 69,80 73,68 62,60 75,60" fill={p.accent} opacity="0.88" />
+          </g>
+        )}
+
         {(variant === 'balloons' || variant === 'polaroid' || variant === 'towels' || variant === 'speakers') && (
           <g>
             <circle cx="80" cy="56" r="24" fill={p.soft} stroke={p.stroke} strokeWidth="1.6" />

@@ -15,6 +15,8 @@ import {
   Printer,
   Copy,
   Download,
+  Mic,
+  Square,
 } from 'lucide-react';
 import {
   CATALOG,
@@ -27,10 +29,11 @@ import {
   THEMES,
   getAlternatives,
 } from '../data/catalog';
-import { calculatePlanTotal } from '../agent/plannerEngine';
+import { calculatePlanTotal, resolvePlanItem, type ResolvedPlanItem } from '../agent/plannerEngine';
 import type {
   AgentMessage,
   CatalogItem,
+  CustomItemData,
   DietaryFlag,
   FulfillmentMethod,
   OccasionId,
@@ -42,6 +45,8 @@ import type {
   Tier,
 } from '../types';
 import { ItemArt } from './ItemArt';
+import { AddCustomItemForm } from './AddCustomItemForm';
+import { useVoiceControl } from '../hooks/useVoiceControl';
 
 interface PlannerViewProps {
   stage: PlannerStage;
@@ -55,6 +60,9 @@ interface PlannerViewProps {
   onFollowUp: (text: string) => void;
   onUpdateConfig: (patch: Partial<PlanConfig>, regenerate?: boolean) => void;
   onUpdateQty: (itemId: string, delta: number) => void;
+  onSetQty: (itemId: string, quantity: number) => void;
+  onAddCustomItem: (data: CustomItemData, quantity: number) => void;
+  onUpdateCustomPrice: (itemId: string, price: number) => void;
   onRemoveItem: (itemId: string) => void;
   onSwapItem: (oldItemId: string, newItem: CatalogItem) => void;
   onOptimizeBudget: () => void;
@@ -97,6 +105,9 @@ export function PlannerView({
   onFollowUp,
   onUpdateConfig,
   onUpdateQty,
+  onSetQty,
+  onAddCustomItem,
+  onUpdateCustomPrice,
   onRemoveItem,
   onSwapItem,
   onOptimizeBudget,
@@ -125,6 +136,16 @@ export function PlannerView({
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
+  const heroVoice = useVoiceControl({
+    onFinalTranscript: (transcript) => {
+      setPromptDraft(transcript);
+      onRunPrompt(transcript);
+    },
+    onInterimTranscript: (interim) => {
+      setPromptDraft(interim);
+    },
+  });
+
   useEffect(() => {
     setBrief(config);
     setOrderNotes(config.specialRequests);
@@ -145,17 +166,20 @@ export function PlannerView({
 
   const groupedItems = CATEGORIES.map((category) => {
     const entries = items
-      .map((entry) => ({ entry, item: CATALOG_BY_ID[entry.itemId] }))
+      .map((entry) => {
+        const item = resolvePlanItem(entry);
+        return item ? { entry, item } : null;
+      })
       .filter(
-        (x): x is { entry: PlanItem; item: CatalogItem } =>
-          Boolean(x.item && x.item.category === category)
+        (x): x is { entry: PlanItem; item: ResolvedPlanItem } =>
+          Boolean(x && x.item.category === category)
       );
     const catTotal = entries.reduce((sum, x) => sum + x.item.price * x.entry.quantity, 0);
     return { category, entries, catTotal };
   }).filter((g) => g.entries.length > 0);
 
   const uniqueAisles = new Set(
-    items.map((p) => CATALOG_BY_ID[p.itemId]?.aisle).filter(Boolean)
+    items.map((p) => resolvePlanItem(p)?.aisle).filter(Boolean)
   ).size;
 
   const toggleBriefDiet = (flag: DietaryFlag) => {
@@ -297,10 +321,39 @@ export function PlannerView({
                   id="quick-intent"
                   type="text"
                   value={promptDraft}
-                  onChange={(e) => setPromptDraft(e.target.value)}
-                  placeholder="e.g. Botanical park picnic for 14 guests, non-alcoholic, compostable plates, under $190"
+                  onChange={(e) => {
+                    if (heroVoice.isListening) heroVoice.stopListening();
+                    setPromptDraft(e.target.value);
+                  }}
+                  placeholder="e.g. Children's birthday party for 15 guests, superhero theme"
                   className="flex-1 h-12 px-4 rounded-lg bg-[#F7F7F5] border border-[#D1D1C9] text-[15px] text-[#16181A] placeholder:text-[#6C727A] focus:bg-white focus:border-[#1D4D42] focus:outline-none transition-colors"
                 />
+                {heroVoice.recognitionSupported && (
+                  <button
+                    type="button"
+                    onClick={heroVoice.toggleListening}
+                    aria-pressed={heroVoice.isListening}
+                    aria-label={heroVoice.isListening ? 'Stop voice dictation' : 'Dictate event details'}
+                    title={heroVoice.isListening ? 'Stop listening' : 'Speak your event details'}
+                    className={`h-12 px-4 rounded-lg border text-[14px] font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      heroVoice.isListening
+                        ? 'bg-[#8F3F49] border-[#8F3F49] text-white'
+                        : 'bg-white border-[#D1D1C9] hover:border-[#1D4D42] text-[#16181A]'
+                    }`}
+                  >
+                    {heroVoice.isListening ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" />
+                        <span>Speak</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="submit"
                   className="h-12 px-6 rounded-lg bg-[#16181A] hover:bg-[#1D4D42] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
@@ -309,6 +362,14 @@ export function PlannerView({
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
+              {heroVoice.isListening && (
+                <p role="status" aria-live="polite" className="text-[12px] text-[#1D4D42]">
+                  Listening for your event details — pause when finished, or click Stop.
+                </p>
+              )}
+              {heroVoice.error && !heroVoice.isListening && (
+                <p className="text-[12px] text-[#6C727A]">{heroVoice.error}</p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[12px] text-[#6C727A]">Examples:</span>
                 {SAMPLE_PROMPTS.slice(0, 3).map((sample) => (
@@ -698,10 +759,25 @@ export function PlannerView({
             {/* Budget Bar + Category Breakdown */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-5 border-t border-[#E4E4DF]">
               <div className="lg:col-span-5 space-y-2.5">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-[13px] font-medium text-[#4B5056]">
-                    List subtotal vs. ${config.budget} budget
-                  </span>
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="review-budget-input" className="text-[13px] font-medium text-[#4B5056] flex items-center gap-1.5">
+                    <span>Budget cap: $</span>
+                    <input
+                      id="review-budget-input"
+                      type="number"
+                      min={20}
+                      max={5000}
+                      step={5}
+                      value={config.budget}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (!Number.isNaN(v) && v >= 0) {
+                          onUpdateConfig({ budget: v }, false);
+                        }
+                      }}
+                      className="w-20 h-7 px-2 rounded bg-[#F7F7F5] border border-[#D1D1C9] font-mono tabular-nums text-[13px] font-medium text-[#16181A] focus:bg-white focus:border-[#1D4D42] focus:outline-none"
+                    />
+                  </label>
                   <span className="font-mono tabular-nums text-[22px] font-medium text-[#16181A]">
                     ${subtotal.toFixed(2)}
                   </span>
@@ -762,17 +838,20 @@ export function PlannerView({
 
           {/* Items Grouped by Category */}
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 px-1">
-              <p className="text-[13px] text-[#4B5056]">
-                {items.length} curated items · Swap any item inline to lower cost or adjust style.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenCatalog}
-                className="text-[13px] font-semibold text-[#1D4D42] hover:underline cursor-pointer"
-              >
-                + Add items from CymbalMart Catalog
-              </button>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                <p className="text-[13px] text-[#4B5056]">
+                  {items.length} items · Edit quantities, add custom items, or swap picks to recalculate totals live.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenCatalog}
+                  className="text-[13px] font-semibold text-[#1D4D42] hover:underline cursor-pointer"
+                >
+                  + Add from CymbalMart Catalog
+                </button>
+              </div>
+              <AddCustomItemForm onAddCustom={onAddCustomItem} />
             </div>
 
             {groupedItems.length === 0 ? (
@@ -803,31 +882,43 @@ export function PlannerView({
 
                   <div className="bg-white border border-[#E4E4DF] rounded-xl divide-y divide-[#E4E4DF]">
                     {entries.map(({ entry, item }) => {
-                      const alts = getAlternatives(item);
+                      const alts = item.catalogItem ? getAlternatives(item.catalogItem) : [];
                       const lineTotal = item.price * entry.quantity;
                       const swapActive = swapOpenFor === item.id;
                       return (
                         <div key={item.id} className="p-4 sm:p-5 hover:bg-[#FAFAF8] transition-colors">
                           <div className="flex flex-col sm:flex-row gap-4">
-                            <button
-                              type="button"
-                              onClick={() => onOpenProduct(item)}
-                              className="w-full sm:w-28 h-24 sm:h-21 rounded-lg overflow-hidden shrink-0 border border-[#E4E4DF] cursor-pointer"
-                              aria-label={`Inspect ${item.name}`}
-                            >
-                              <ItemArt variant={item.art} tone={item.tone} />
-                            </button>
+                            {item.catalogItem ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProduct(item.catalogItem!)}
+                                className="w-full sm:w-28 h-24 sm:h-21 rounded-lg overflow-hidden shrink-0 border border-[#E4E4DF] cursor-pointer"
+                                aria-label={`Inspect ${item.name}`}
+                              >
+                                <ItemArt variant={item.catalogItem.art} tone={item.catalogItem.tone} />
+                              </button>
+                            ) : (
+                              <div className="w-full sm:w-28 h-24 sm:h-21 rounded-lg overflow-hidden shrink-0 border border-[#E4E4DF]">
+                                <ItemArt variant="menu-cards" tone="spruce" />
+                              </div>
+                            )}
 
                             <div className="flex-1 min-w-0 space-y-1.5">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenProduct(item)}
-                                    className="text-left text-[15px] font-semibold text-[#16181A] hover:text-[#1D4D42] truncate block max-w-full cursor-pointer"
-                                  >
-                                    {item.name}
-                                  </button>
+                                  {item.catalogItem ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProduct(item.catalogItem!)}
+                                      className="text-left text-[15px] font-semibold text-[#16181A] hover:text-[#1D4D42] truncate block max-w-full cursor-pointer"
+                                    >
+                                      {item.name}
+                                    </button>
+                                  ) : (
+                                    <p className="text-[15px] font-semibold text-[#16181A] truncate">
+                                      {item.name}
+                                    </p>
+                                  )}
                                   <p className="text-[12px] text-[#6C727A] flex flex-wrap items-center gap-x-1.5">
                                     <span className="font-mono">{item.sku}</span>
                                     <span aria-hidden="true">·</span>
@@ -842,9 +933,30 @@ export function PlannerView({
                                   <p className="font-mono tabular-nums text-[15px] font-medium text-[#16181A]">
                                     ${lineTotal.toFixed(2)}
                                   </p>
-                                  <p className="font-mono tabular-nums text-[11px] text-[#6C727A]">
-                                    ${item.price.toFixed(2)} ea
-                                  </p>
+                                  {item.isCustom ? (
+                                    <label className="text-[11px] text-[#6C727A] inline-flex items-center gap-1 mt-0.5">
+                                      <span>$</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={item.price}
+                                        aria-label={`Price of ${item.name}`}
+                                        onChange={(e) => {
+                                          const p = parseFloat(e.target.value);
+                                          if (!Number.isNaN(p) && p >= 0) {
+                                            onUpdateCustomPrice(item.id, Math.round(p * 100) / 100);
+                                          }
+                                        }}
+                                        className="w-16 h-6 px-1.5 text-right rounded bg-[#F7F7F5] border border-[#D1D1C9] font-mono tabular-nums text-[11px] text-[#16181A] focus:bg-white focus:border-[#1D4D42] focus:outline-none"
+                                      />
+                                      <span>ea</span>
+                                    </label>
+                                  ) : (
+                                    <p className="font-mono tabular-nums text-[11px] text-[#6C727A]">
+                                      ${item.price.toFixed(2)} ea
+                                    </p>
+                                  )}
                                 </div>
                               </div>
 
@@ -861,9 +973,20 @@ export function PlannerView({
                                     >
                                       <Minus className="w-3 h-3" />
                                     </button>
-                                    <span className="w-7 text-center font-mono tabular-nums text-[13px] font-medium text-[#16181A]">
-                                      {entry.quantity}
-                                    </span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={99}
+                                      value={entry.quantity}
+                                      aria-label={`Quantity of ${item.name}`}
+                                      onChange={(e) => {
+                                        const val = parseInt(e.target.value, 10);
+                                        if (!Number.isNaN(val) && val >= 1 && val <= 99) {
+                                          onSetQty(item.id, val);
+                                        }
+                                      }}
+                                      className="w-10 text-center bg-transparent font-mono tabular-nums text-[13px] font-medium text-[#16181A] focus:outline-none"
+                                    />
                                     <button
                                       type="button"
                                       onClick={() => onUpdateQty(item.id, 1)}
@@ -1176,7 +1299,7 @@ export function PlannerView({
                   </div>
                   <div className="divide-y divide-[#E4E4DF] max-h-60 overflow-y-auto pr-1">
                     {items.map((entry) => {
-                      const item = CATALOG_BY_ID[entry.itemId];
+                      const item = resolvePlanItem(entry);
                       if (!item) return null;
                       return (
                         <div key={item.id} className="py-2 flex items-center justify-between gap-3 text-[13px]">

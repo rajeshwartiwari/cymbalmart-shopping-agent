@@ -1,7 +1,6 @@
 import { X, Minus, Plus, Trash2, AlertCircle } from 'lucide-react';
-import { CATALOG_BY_ID } from '../data/catalog';
-import { calculatePlanTotal } from '../agent/plannerEngine';
-import type { CatalogItem, PlanConfig, PlanItem } from '../types';
+import { calculatePlanTotal, resolvePlanItem, type ResolvedPlanItem } from '../agent/plannerEngine';
+import type { PlanConfig, PlanItem } from '../types';
 import { ItemArt } from './ItemArt';
 
 interface BagDrawerProps {
@@ -30,8 +29,11 @@ export function BagDrawer({
   if (!open) return null;
 
   const enriched = items
-    .map((entry) => ({ entry, item: CATALOG_BY_ID[entry.itemId] }))
-    .filter((x): x is { entry: PlanItem; item: CatalogItem } => Boolean(x.item));
+    .map((entry) => {
+      const item = resolvePlanItem(entry);
+      return item ? { entry, item } : null;
+    })
+    .filter((x): x is { entry: PlanItem; item: ResolvedPlanItem } => Boolean(x));
 
   const { subtotal, tax, fulfillmentFee, total } = calculatePlanTotal(items, {
     ...config,
@@ -85,7 +87,10 @@ export function BagDrawer({
             enriched.map(({ entry, item }) => (
               <div key={item.id} className="p-4 flex gap-3.5 items-start">
                 <div className="w-16 h-14 rounded-lg overflow-hidden shrink-0 border border-[#E4E4DF]">
-                  <ItemArt variant={item.art} tone={item.tone} />
+                  <ItemArt
+                    variant={item.catalogItem?.art ?? 'menu-cards'}
+                    tone={item.catalogItem?.tone ?? 'spruce'}
+                  />
                 </div>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-start justify-between gap-2">

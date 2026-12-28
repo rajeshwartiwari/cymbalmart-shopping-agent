@@ -301,14 +301,17 @@ export function processAssistantMessage(
   }
 
   // 8. Fresh Full-Event Plan Request
-  const looksLikeFreshPlan =
+  const hasEventWord =
     /(rooftop|brunch|dinner|birthday|movie|picnic|party|corporate|team\s*building|wedding|reception|offsite|workshop)/.test(
       lower
-    ) &&
-    /(plan|create|build|start|throw|host|for\s+\d+|guests?)/.test(lower) &&
-    /(for\s+\d+|\$\d+|under\s+\d+|tropical|botanical|garden|outdoor|superhero|professional|coastal|retro|minimal|hearth|festive)/.test(
-      lower
     );
+  const hasGuestOrBudgetOrVerb =
+    /\b\d{1,3}\s*(?:people|guests?|friends?|adults?|kids?|persons?)\b/.test(lower) ||
+    /(plan|create|build|start|throw|host|for\s+\d+|\$\d+|under\s+\d+)/.test(lower);
+  const looksLikeFreshPlan =
+    hasEventWord &&
+    hasGuestOrBudgetOrVerb &&
+    !/(what('s| is)|how much|how many|pairs?\s+with|ideas|recommend|suggest)/.test(lower);
   if (looksLikeFreshPlan) {
     const result = planFromFreshPrompt(trimmed, config);
     return {

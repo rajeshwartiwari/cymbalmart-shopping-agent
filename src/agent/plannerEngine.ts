@@ -163,7 +163,7 @@ function detectTheme(text: string, fallback: ThemeId): ThemeId {
   if (/(superhero|comic|avenger|hero|capes?)/.test(lower)) return 'superhero';
   if (/(professional|corporate|executive|business|office)/.test(lower)) return 'professional';
   if (/(tropical|tiki|island|palm|luau|hawaiian|pineapple|mango|cabana)/.test(lower)) return 'tropical';
-  if (/(botanical|garden|eucalyptus|floral|greenery|sage|outdoor)/.test(lower)) return 'botanical';
+  if (/(botanical|gar[dn]en|gardn|eucalyptus|floral|greenery|sage|outdoor)/.test(lower)) return 'botanical';
   if (/(minimal|rooftop|modern|sleek|monochrome)/.test(lower)) return 'minimal';
   if (/(festive|fiesta|colorful|garland|bold|bright)/.test(lower)) return 'festive';
   if (/(retro|cinema|movie|vintage|cozy movie)/.test(lower)) return 'retro';
@@ -174,7 +174,7 @@ function detectTheme(text: string, fallback: ThemeId): ThemeId {
 
 function detectDate(text: string, fallback?: string): string {
   const match = text.match(
-    /\b((?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend)|tomorrow|tonight)\b/i
+    /\b((?:(?:this|next)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:this|next)\s+weekend|tomorrow|tonight)\b/i
   );
   if (match) {
     return match[1]
@@ -343,6 +343,17 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
   if (/(trivia|game|activity|team)/.test(combinedText)) slotSet.add('activity');
   if (/(favor|take[- ]home|tea tin|cape|notebook)/.test(combinedText)) slotSet.add('favors');
   if (/(cake|dessert|sweet)/.test(combinedText)) slotSet.add('dessert');
+  const requestedIceCream = /(ice\s*cream[e]?|gelato|sorbet)/.test(combinedText);
+  if (requestedIceCream) {
+    slotSet.add('frozen-dessert');
+    if (!/cake/.test(combinedText)) {
+      slotSet.delete('dessert');
+    }
+  }
+  const requestedWine = /(wine|champagne|prosecco|pet[- ]nat)/.test(combinedText) && !dietary.includes('non-alcoholic');
+  if (requestedWine) {
+    slotSet.add('alcohol');
+  }
   if (/(garland|banner)/.test(combinedText)) slotSet.add('banner');
   if (/(blanket|throw)/.test(combinedText)) slotSet.add('seating');
   if (/(weather|canopy|tent|umbrella|shade|rain)/.test(combinedText)) slotSet.add('weather');
@@ -376,10 +387,14 @@ export function generatePlanFromConfig(config: PlanConfig): PlanItem[] {
       } else if (chosen.themes?.includes(theme) && slot === 'runner') {
         reason = `Matches the ${THEMES.find((t) => t.id === theme)?.label} theme · ${reason}`;
       }
+      const isExplicitRequest =
+        (slot === 'frozen-dessert' && requestedIceCream) ||
+        (slot === 'alcohol' && requestedWine);
       selected.push({
         itemId: chosen.id,
         quantity: qty,
         checked: false,
+        addedByUser: isExplicitRequest || undefined,
         reason,
       });
     }
@@ -529,6 +544,10 @@ export function planFromFreshPrompt(prompt: string, current: PlanConfig): PlanGe
   if (/candle/.test(prompt.toLowerCase())) specialHints.push('taper candles');
   if (/weather|tent|canopy|umbrella|shade|rain/.test(prompt.toLowerCase())) specialHints.push('weather protection');
   if (/outdoor seating|chair|bench/.test(prompt.toLowerCase())) specialHints.push('outdoor seating');
+  if (/ice\s*cream[e]?|gelato|sorbet/.test(prompt.toLowerCase())) specialHints.push('ice cream');
+  if (/wine|champagne|prosecco/.test(prompt.toLowerCase()) && !dietary.includes('non-alcoholic')) {
+    specialHints.push('wine');
+  }
 
   const config: PlanConfig = {
     ...current,
